@@ -1,16 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 灵动岛系统级悬浮窗权限（在其他支付 App 上层弹出 3s 流体卡片） -->
+    <!-- 灵动岛系统级悬浮窗权限（在支付/购物/NFC刷卡界面上层弹出 3s 流体卡片） -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Android 11+ 查询已安装支付软件状态（支付宝 / 微信 / 云闪付） -->
+    <!-- Android 11+ 声明目标生态包名（支付软件 + 各品牌手机NFC交通卡钱包 + 主流电商团购短剧） -->
     <queries>
         <package android:name="com.eg.android.AlipayGphone" />
         <package android:name="com.tencent.mm" />
         <package android:name="com.unionpay" />
+        <!-- 各品牌手机内置 NFC 钱包与交通卡服务 -->
+        <package android:name="com.miui.tsmclient" />
+        <package android:name="com.mipay.wallet" />
+        <package android:name="com.huawei.wallet" />
+        <package android:name="com.hihonor.wallet" />
+        <package android:name="com.finshell.wallet" />
+        <package android:name="com.vivo.wallet" />
+        <package android:name="com.samsung.android.spay" />
+        <!-- 抖音、红果短剧、美团、大众点评、淘宝、京东、拼多多 -->
+        <package android:name="com.ss.android.ugc.aweme" />
+        <package android:name="com.ss.android.ugc.aweme.lite" />
+        <package android:name="com.bytedance.ecom.mall" />
+        <package android:name="com.phoenix.read" />
+        <package android:name="com.sankuai.meituan" />
+        <package android:name="com.sankuai.meituan.takeoutnew" />
+        <package android:name="com.dianping.v1" />
+        <package android:name="com.taobao.taobao" />
+        <package android:name="com.tmall.wireless" />
+        <package android:name="com.jingdong.app.mall" />
+        <package android:name="com.xunmeng.pinduoduo" />
     </queries>
 
     <application
@@ -32,7 +52,7 @@
             </intent-filter>
         </activity>
 
-        <!-- 引擎一：通知栏监听服务（锁屏/后台捕获微信、支付宝、云闪付动账推送） -->
+        <!-- 引擎一：通知栏监听服务（捕获支付软件、手机NFC交通卡、电商团购动账通知） -->
         <service
             android:name=".service.PaymentNotificationService"
             android:exported="true"
@@ -43,7 +63,7 @@
             </intent-filter>
         </service>
 
-        <!-- 引擎二：无障碍页面识别服务（亮屏直读支付成功结果页，无通知也能秒记） -->
+        <!-- 引擎二：全场景无障碍识别服务（直读支付成功、NFC刷卡弹窗、电商免密下单结果页） -->
         <service
             android:name=".service.PaymentAccessibilityService"
             android:exported="true"

@@ -60,24 +60,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * 演练各大高频场景（含支付宝燃气费生活缴费、抖音购买、云闪付交通、双引擎并发去重）
+     * 演练全生态高频场景（NFC交通卡剥离余额、抖音/红果拆字价格、淘宝拼多多美团点评、燃气费防重）
      */
     fun simulateChannelPayment(channel: PayChannel) {
         viewModelScope.launch {
             val parsed = when (channel) {
+                PayChannel.NFC_TRANSIT -> PaymentParser.parseNotification(
+                    packageName = "com.miui.tsmclient",
+                    title = "交通联合一卡通",
+                    text = "出站刷卡成功，本次消费4.00元，卡内余额48.50元"
+                )
+                PayChannel.DOUYIN_PAY -> PaymentParser.parseAccessibilityNodes(
+                    packageName = "com.phoenix.read",
+                    nodeTexts = listOf("下单成功", "精选生活百货好物", "实付", "¥", "19", ".90", "查看订单", "猜你喜欢", "¥99.00")
+                )
+                PayChannel.PLATFORM_PAY -> PaymentParser.parseAccessibilityNodes(
+                    packageName = "com.dianping.v1",
+                    nodeTexts = listOf("买单成功", "炙景台炭火烤肉双人餐", "¥", "118", ".00", "查看券码")
+                )
                 PayChannel.ALIPAY -> PaymentParser.parseNotification(
                     packageName = PayChannel.ALIPAY.packageName,
                     title = "交易提醒",
                     text = "你有一笔10.00元的支出，商品说明：燃气费"
                 )
                 PayChannel.WECHAT -> PaymentParser.parseAccessibilityNodes(
-                    packageName = PayChannel.WECHAT.packageName,
-                    nodeTexts = listOf("支付成功", "抖音生活服务团购", "￥", "39.90", "完成")
+                    packageName = "com.xunmeng.pinduoduo",
+                    nodeTexts = listOf("支付成功", "农夫山泉饮用水整箱", "微信支付", "￥", "24", ".90", "查看订单")
                 )
                 PayChannel.UNIONPAY -> PaymentParser.parseNotification(
                     packageName = PayChannel.UNIONPAY.packageName,
                     title = "云闪付动账通知",
-                    text = "您使用云闪付乘车码成功支付4.00元，商户名称：地铁乘车出行"
+                    text = "您使用云闪付成功支付15.80元，商户名称：罗森便利店"
                 )
                 PayChannel.MANUAL -> null
             } ?: return@launch

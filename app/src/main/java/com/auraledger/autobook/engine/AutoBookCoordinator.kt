@@ -98,7 +98,8 @@ class AutoBookCoordinator(
         val finalCategory = ExpenseCategory.inferFromMerchant(
             merchant = parsed.merchant,
             rawText = parsed.rawSnippet,
-            learnedCategory = learnedCat
+            learnedCategory = learnedCat,
+            appFallback = parsed.appFallbackCategory
         )
 
         // 从 Room 数据库查询过去 5 分钟内所有同金额的自动记账记录（即使进程重启也不丢防重状态）

@@ -5,7 +5,7 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 
 /**
- * 三大核心支付渠道 + 手动补录
+ * 支付渠道（含三大支付、手机NFC交通卡、抖音/电商平台内付、手动记账）
  */
 enum class PayChannel(
     val displayName: String,
@@ -35,6 +35,27 @@ enum class PayChannel(
         primaryColor = Color(0xFFE11D48),
         secondaryColor = Color(0xFFFB7185)
     ),
+    NFC_TRANSIT(
+        displayName = "NFC交通卡",
+        shortTag = "卡",
+        packageName = "nfc.transit",
+        primaryColor = Color(0xFF0EA5E9),
+        secondaryColor = Color(0xFF2DD4BF)
+    ),
+    DOUYIN_PAY(
+        displayName = "抖音支付",
+        shortTag = "抖",
+        packageName = "com.ss.android.ugc.aweme",
+        primaryColor = Color(0xFFFE2C55),
+        secondaryColor = Color(0xFF25F4EE)
+    ),
+    PLATFORM_PAY(
+        displayName = "平台极速付",
+        shortTag = "付",
+        packageName = "platform.pay",
+        primaryColor = Color(0xFFF59E0B),
+        secondaryColor = Color(0xFFFBBF24)
+    ),
     MANUAL(
         displayName = "手动记账",
         shortTag = "记",
@@ -42,11 +63,96 @@ enum class PayChannel(
         primaryColor = Color(0xFF8B5CF6),
         secondaryColor = Color(0xFFC084FC)
     );
+}
 
-    companion object {
-        fun fromPackage(pkg: String): PayChannel? = entries.firstOrNull {
-            it.packageName.isNotEmpty() && it.packageName == pkg
+/**
+ * 全平台应用生态注册表：精准识别支付软件、各品牌手机NFC钱包、电商、本地生活与短剧软件
+ */
+object AppEcosystem {
+
+    // 小米/华为/荣耀/OPPO/一加/vivo/三星/魅族/各地一卡通 NFC 交通卡包名
+    private val NFC_WALLET_PACKAGES = setOf(
+        "com.miui.tsmclient",
+        "com.mipay.wallet",
+        "com.huawei.wallet",
+        "com.huawei.nfc",
+        "com.hihonor.wallet",
+        "com.hihonor.nfc",
+        "com.finshell.wallet",
+        "com.nearme.wallet",
+        "com.coloros.wallet",
+        "com.oplus.nfc",
+        "com.vivo.wallet",
+        "com.vivo.nfc",
+        "com.samsung.android.spay",
+        "com.samsung.android.spayfw",
+        "com.meizu.mznfcpay",
+        "cn.com.bmac.nfccard",
+        "com.sptcc.metro",
+        "com.lingnanpass.vc",
+        "com.shenzhentong.sz"
+    )
+
+    // 主流消费下单 App -> (应用简称, 默认兜底渠道, 默认兜底分类)
+    data class AppProfile(
+        val appLabel: String,
+        val defaultChannel: PayChannel,
+        val fallbackCategory: ExpenseCategory
+    )
+
+    private val APP_PROFILES: Map<String, AppProfile> = mapOf(
+        // 三大核心支付软件
+        "com.eg.android.AlipayGphone" to AppProfile("支付宝", PayChannel.ALIPAY, ExpenseCategory.OTHER),
+        "com.tencent.mm" to AppProfile("微信支付", PayChannel.WECHAT, ExpenseCategory.OTHER),
+        "com.unionpay" to AppProfile("云闪付", PayChannel.UNIONPAY, ExpenseCategory.OTHER),
+
+        // 抖音、红果短剧、快手
+        "com.ss.android.ugc.aweme" to AppProfile("抖音", PayChannel.DOUYIN_PAY, ExpenseCategory.DOUYIN),
+        "com.ss.android.ugc.aweme.lite" to AppProfile("抖音极速版", PayChannel.DOUYIN_PAY, ExpenseCategory.DOUYIN),
+        "com.ss.android.ugc.live" to AppProfile("抖音火山版", PayChannel.DOUYIN_PAY, ExpenseCategory.DOUYIN),
+        "com.bytedance.ecom.mall" to AppProfile("抖音商城", PayChannel.DOUYIN_PAY, ExpenseCategory.DOUYIN),
+        "com.phoenix.read" to AppProfile("红果短剧", PayChannel.DOUYIN_PAY, ExpenseCategory.DOUYIN),
+        "com.dragon.read" to AppProfile("番茄/红果", PayChannel.DOUYIN_PAY, ExpenseCategory.DOUYIN),
+        "com.smile.gifmaker" to AppProfile("快手", PayChannel.PLATFORM_PAY, ExpenseCategory.DOUYIN),
+        "com.kuaishou.nebula" to AppProfile("快手极速版", PayChannel.PLATFORM_PAY, ExpenseCategory.DOUYIN),
+
+        // 大众点评、美团、饿了么
+        "com.dianping.v1" to AppProfile("大众点评", PayChannel.PLATFORM_PAY, ExpenseCategory.DINING),
+        "com.sankuai.meituan" to AppProfile("美团", PayChannel.PLATFORM_PAY, ExpenseCategory.DINING),
+        "com.sankuai.meituan.takeoutnew" to AppProfile("美团外卖", PayChannel.PLATFORM_PAY, ExpenseCategory.DINING),
+        "me.ele" to AppProfile("饿了么", PayChannel.ALIPAY, ExpenseCategory.DINING),
+
+        // 淘宝、天猫、京东、拼多多、盒马、闲鱼
+        "com.taobao.taobao" to AppProfile("淘宝", PayChannel.ALIPAY, ExpenseCategory.SHOPPING),
+        "com.tmall.wireless" to AppProfile("天猫", PayChannel.ALIPAY, ExpenseCategory.SHOPPING),
+        "com.taobao.idlefish" to AppProfile("闲鱼", PayChannel.ALIPAY, ExpenseCategory.SHOPPING),
+        "com.jingdong.app.mall" to AppProfile("京东", PayChannel.PLATFORM_PAY, ExpenseCategory.SHOPPING),
+        "com.xunmeng.pinduoduo" to AppProfile("拼多多", PayChannel.PLATFORM_PAY, ExpenseCategory.SHOPPING),
+        "com.wudaokou.hippo" to AppProfile("盒马", PayChannel.ALIPAY, ExpenseCategory.GROCERY),
+
+        // 出行购票类
+        "com.MobileTicket" to AppProfile("铁路12306", PayChannel.PLATFORM_PAY, ExpenseCategory.TRANSPORT),
+        "com.sdu.didi.psnger" to AppProfile("滴滴出行", PayChannel.PLATFORM_PAY, ExpenseCategory.TRANSPORT)
+    )
+
+    fun isNfcWalletPackage(pkg: String): Boolean {
+        if (pkg in NFC_WALLET_PACKAGES) return true
+        val lower = pkg.lowercase()
+        return lower.contains("tsmclient") ||
+            lower.endsWith(".wallet") ||
+            lower.endsWith(".nfc") ||
+            lower.contains(".nfcpay")
+    }
+
+    fun getProfile(pkg: String): AppProfile? {
+        if (isNfcWalletPackage(pkg)) {
+            return AppProfile("NFC交通卡", PayChannel.NFC_TRANSIT, ExpenseCategory.TRANSPORT)
         }
+        return APP_PROFILES[pkg]
+    }
+
+    fun isSupportedNotificationPackage(pkg: String): Boolean {
+        return isNfcWalletPackage(pkg) || APP_PROFILES.containsKey(pkg)
     }
 }
 
@@ -62,7 +168,7 @@ enum class DetectSource(val label: String) {
 }
 
 /**
- * 10 大精细消费类型（按优先级匹配：抖音购买、生活缴费、交通、餐饮、茶饮、超市、网购、医疗、娱乐、其他）
+ * 10 大精细消费类型
  */
 enum class ExpenseCategory(
     val title: String,
@@ -79,10 +185,10 @@ enum class ExpenseCategory(
         accentStart = Color(0xFFFE2C55),
         accentEnd = Color(0xFF25F4EE),
         defaultSceneIndex = 2,
-        sceneSubtitle = "直播好物与团购心选",
+        sceneSubtitle = "抖音商城与红果短剧下单",
         keywords = listOf(
-            "抖音", "抖店", "抖音支付", "抖音月付", "抖音生活", "抖音团购",
-            "放心购", "今日头条", "字节跳动", "直播间", "快手小店"
+            "抖音", "抖店", "抖音支付", "抖音月付", "抖音生活", "抖音团购", "抖币",
+            "红果", "红果短剧", "短剧", "放心购", "今日头条", "字节跳动", "直播间", "快手小店"
         )
     ),
     UTILITIES(
@@ -106,9 +212,10 @@ enum class ExpenseCategory(
         accentStart = Color(0xFF2DD4BF),
         accentEnd = Color(0xFF3B82F6),
         defaultSceneIndex = 3,
-        sceneSubtitle = "穿梭城市的光影轨迹",
+        sceneSubtitle = "NFC交通卡与城市出行",
         keywords = listOf(
-            "地铁", "公交", "乘车", "轨道", "一卡通", "交通卡", "申通", "羊城通", "深圳通",
+            "NFC", "交通卡", "一卡通", "互通卡", "长安通", "岭南通", "羊城通", "深圳通", "武汉通", "天府通",
+            "地铁", "公交", "乘车", "轨道", "过闸", "出站", "刷卡成功",
             "滴滴", "打车", "高德打车", "T3", "曹操", "享道", "哈啰", "青桔", "单车", "出租",
             "12306", "铁路", "高铁", "火车", "机票", "航空", "携程", "飞猪",
             "加油", "石化", "石油", "壳牌", "充电桩", "特来电", "星星充电", "停车", "泊车", "ETC", "高速", "通行费"
@@ -133,9 +240,10 @@ enum class ExpenseCategory(
         accentStart = Color(0xFFFF7A45),
         accentEnd = Color(0xFFFFB347),
         defaultSceneIndex = 0,
-        sceneSubtitle = "热气腾腾的人间烟火",
+        sceneSubtitle = "大众点评美团与人间烟火",
         keywords = listOf(
-            "美团", "饿了么", "餐饮", "美食", "饭", "面", "粉", "粥", "饺", "包", "饼",
+            "大众点评", "美团外卖", "饿了么", "团购", "代金券", "买单",
+            "餐饮", "美食", "饭", "面", "粉", "粥", "饺", "包", "饼",
             "火锅", "烧烤", "烤肉", "烤鱼", "麻辣烫", "冒菜", "串串",
             "麦当劳", "肯德基", "汉堡王", "塔斯汀", "必胜客", "萨莉亚", "海底捞", "老乡鸡", "大米先生",
             "快餐", "小吃", "餐厅", "酒楼", "菜馆", "食堂", "早餐", "夜宵", "料理", "寿司", "牛排"
@@ -161,10 +269,10 @@ enum class ExpenseCategory(
         accentStart = Color(0xFF38BDF8),
         accentEnd = Color(0xFF818CF8),
         defaultSceneIndex = 2,
-        sceneSubtitle = "把心动好物带回家",
+        sceneSubtitle = "淘宝京东拼多多好物",
         keywords = listOf(
             "淘宝", "天猫", "京东", "拼多多", "唯品会", "得物", "闲鱼", "小红书",
-            "优衣库", "ZARA", "服饰", "服装", "女装", "男装", "鞋", "美妆", "护肤",
+            "优衣库", "ZARA", "服饰", "服装", "女装", "男装", "鞋", "美妆", "护肤", "纸巾", "抽纸", "洗衣液",
             "百货", "商场", "万达", "银泰", "奥莱", "名创优品", "无印良品", "数码", "Apple", "小米", "华为"
         )
     ),
@@ -190,7 +298,7 @@ enum class ExpenseCategory(
         keywords = listOf(
             "电影", "影城", "影院", "猫眼", "淘票票", "Steam", "游戏", "米哈游",
             "Bilibili", "爱奇艺", "腾讯视频", "优酷", "芒果", "网易云", "QQ音乐", "会员",
-            "KTV", "网咖", "台球", "剧本杀", "密室", "电玩", "泡泡玛特", "门票", "景区", "酒店", "民宿"
+            "KTV", "网咖", "台球", "剧本杀", "密室", "电玩", "洗浴", "足疗", "按摩", "泡泡玛特", "门票", "景区", "酒店", "民宿"
         )
     ),
     OTHER(
@@ -207,13 +315,14 @@ enum class ExpenseCategory(
         fun inferFromMerchant(
             merchant: String,
             rawText: String = "",
-            learnedCategory: ExpenseCategory? = null
+            learnedCategory: ExpenseCategory? = null,
+            appFallback: ExpenseCategory = OTHER
         ): ExpenseCategory {
             if (learnedCategory != null) return learnedCategory
             val haystack = "$merchant $rawText".lowercase()
             return entries.firstOrNull { cat ->
                 cat.keywords.any { kw -> haystack.contains(kw.lowercase()) }
-            } ?: OTHER
+            } ?: appFallback
         }
     }
 }
@@ -225,15 +334,12 @@ enum class ExpenseCategory(
 data class BillRecord(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0L,
-    /** 金额（单位：分，避免浮点精度误差，例如 1000 = ¥10.00） */
     val amountCents: Long,
     val merchant: String,
     val category: ExpenseCategory,
     val channel: PayChannel,
     val detectSource: DetectSource,
-    /** 用户实拍或相册选中的配图 URI（为空则渲染流体光影艺术插画卡） */
     val photoUri: String? = null,
-    /** 内置艺术贴纸/氛围场景编号 0..5 */
     val sceneArtIndex: Int = 0,
     val note: String = "",
     val timestamp: Long = System.currentTimeMillis()

@@ -441,16 +441,25 @@ private fun StreamTabContent(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // 三大支付渠道实时汇总胶囊
+                    // 全渠道实时汇总胶囊（左右滑动可看 NFC交通卡、抖音支付、电商平台付）
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
                     ) {
-                        listOf(PayChannel.ALIPAY, PayChannel.WECHAT, PayChannel.UNIONPAY).forEach { ch ->
+                        listOf(
+                            PayChannel.ALIPAY,
+                            PayChannel.WECHAT,
+                            PayChannel.UNIONPAY,
+                            PayChannel.NFC_TRANSIT,
+                            PayChannel.DOUYIN_PAY,
+                            PayChannel.PLATFORM_PAY
+                        ).forEach { ch ->
                             val chSum = bills.filter { it.channel == ch }.sumOf { it.amountCents } / 100.0
                             Column(
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .width(88.dp)
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(ch.primaryColor.copy(alpha = 0.16f))
                                     .border(
@@ -464,14 +473,16 @@ private fun StreamTabContent(
                                     text = ch.displayName,
                                     color = ch.secondaryColor,
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = String.format(Locale.US, "¥%.1f", chSum),
                                     color = Color.White,
                                     fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
                                 )
                             }
                         }
@@ -509,14 +520,17 @@ private fun StreamTabContent(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.horizontalScroll(rememberScrollState())
                     ) {
-                        SimButton("💡 支付宝燃气费 ¥10", PayChannel.ALIPAY.primaryColor) {
-                            onSimulateChannel(PayChannel.ALIPAY)
+                        SimButton("🚇 刷NFC交通卡 ¥4.0", PayChannel.NFC_TRANSIT.primaryColor) {
+                            onSimulateChannel(PayChannel.NFC_TRANSIT)
                         }
-                        SimButton("🎵 抖音购买 ¥39.9", PayChannel.WECHAT.primaryColor) {
+                        SimButton("🎵 红果/抖音下单 ¥19.9", PayChannel.DOUYIN_PAY.primaryColor) {
+                            onSimulateChannel(PayChannel.DOUYIN_PAY)
+                        }
+                        SimButton("🍜 大众点评买单 ¥118", PayChannel.PLATFORM_PAY.primaryColor) {
+                            onSimulateChannel(PayChannel.PLATFORM_PAY)
+                        }
+                        SimButton("🛍️ 拼多多/淘宝 ¥24.9", PayChannel.WECHAT.primaryColor) {
                             onSimulateChannel(PayChannel.WECHAT)
-                        }
-                        SimButton("🚇 云闪付地铁 ¥4.0", PayChannel.UNIONPAY.primaryColor) {
-                            onSimulateChannel(PayChannel.UNIONPAY)
                         }
                         SimButton("⚡ 10元燃气费防重演练", Color(0xFFA855F7)) {
                             onSimulateDualMerge()
