@@ -1,0 +1,1 @@
+-keep class com.auraledger.autobook.data.model.** { *; }
