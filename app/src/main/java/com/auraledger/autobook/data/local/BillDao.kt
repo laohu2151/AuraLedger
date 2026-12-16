@@ -47,6 +47,17 @@ interface BillDao {
     @Query("SELECT * FROM bill_records WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): BillRecord?
 
+    /**
+     * 数据库级持久化防重复查询：查找指定时间窗口内金额完全相同的自动入账记录
+     * （即使后台服务被系统重启，或生活缴费 2 分钟后二次推送到账通知，或银行卡跨渠道通知，也能精准拦截！）
+     */
+    @Query(
+        "SELECT * FROM bill_records " +
+            "WHERE amountCents = :amountCents AND timestamp >= :sinceTimestamp AND detectSource != 'MANUAL' " +
+            "ORDER BY timestamp DESC"
+    )
+    suspend fun findRecentSameAmountBills(amountCents: Long, sinceTimestamp: Long): List<BillRecord>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(record: BillRecord): Long
 

@@ -50,6 +50,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
@@ -93,6 +94,7 @@ import com.auraledger.autobook.data.model.PayChannel
 import com.auraledger.autobook.service.EnginePermissionState
 import com.auraledger.autobook.service.PermissionHelper
 import com.auraledger.autobook.ui.MainViewModel
+import com.auraledger.autobook.ui.components.BillEditorDialog
 import com.auraledger.autobook.ui.components.BillSceneArtwork
 import com.auraledger.autobook.ui.components.DynamicIslandPopup
 import com.auraledger.autobook.ui.components.FluidAuroraBackground
@@ -120,6 +122,8 @@ fun MainScreen(viewModel: MainViewModel) {
     var currentTab by remember { mutableStateOf(NavTab.STREAM) }
     var pendingPhotoBillId by remember { mutableStateOf<Long?>(null) }
     var showBudgetDialog by remember { mutableStateOf(false) }
+    var editingBill by remember { mutableStateOf<BillRecord?>(null) }
+    var showBillEditor by remember { mutableStateOf(false) }
 
     // Android 原生系统照片选择器（无需申请存储全盘读取权限，保护隐私）
     val photoPicker = rememberLauncherForActivityResult(
@@ -151,6 +155,10 @@ fun MainScreen(viewModel: MainViewModel) {
         ) {
             TopBrandHeader(
                 permissionState = permissionState,
+                onClickAddManual = {
+                    editingBill = null
+                    showBillEditor = true
+                },
                 onClickEngineStatus = { currentTab = NavTab.ENGINES }
             )
 
@@ -171,6 +179,10 @@ fun MainScreen(viewModel: MainViewModel) {
                             onSimulateChannel = { viewModel.simulateChannelPayment(it) },
                             onSimulateDualMerge = { viewModel.simulateDualEngineMergeDemo() },
                             onPickPhoto = triggerPhotoPick,
+                            onEditBill = { target ->
+                                editingBill = target
+                                showBillEditor = true
+                            },
                             onDeleteBill = { viewModel.deleteBill(it) }
                         )
 
@@ -236,12 +248,34 @@ fun MainScreen(viewModel: MainViewModel) {
                 onDismiss = { showBudgetDialog = false }
             )
         }
+
+        // 6. 支付记录手动修改 / 新增账单全功能弹窗
+        if (showBillEditor) {
+            BillEditorDialog(
+                initialBill = editingBill,
+                onSave = { amountYuan, merchant, category, channel, note, sceneIdx ->
+                    viewModel.saveOrUpdateBill(
+                        existingBill = editingBill,
+                        amountYuan = amountYuan,
+                        merchant = merchant,
+                        category = category,
+                        channel = channel,
+                        note = note,
+                        sceneArtIndex = sceneIdx
+                    )
+                },
+                onDelete = { billToDelete -> viewModel.deleteBill(billToDelete) },
+                onPickPhoto = triggerPhotoPick,
+                onDismiss = { showBillEditor = false }
+            )
+        }
     }
 }
 
 @Composable
 private fun TopBrandHeader(
     permissionState: EnginePermissionState,
+    onClickAddManual: () -> Unit,
     onClickEngineStatus: () -> Unit
 ) {
     Row(
@@ -251,52 +285,88 @@ private fun TopBrandHeader(
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 12.dp)
     ) {
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "流光记账 · Aura",
                 color = Color.White,
-                fontSize = 22.sp,
+                fontSize = 21.sp,
                 fontWeight = FontWeight.ExtraBold
             )
             Text(
-                text = "支付宝 · 微信支付 · 云闪付 全自动光影账本",
+                text = "自动识别 · 点任意账单可修改",
                 color = Color.White.copy(alpha = 0.62f),
-                fontSize = 12.sp
+                fontSize = 11.5.sp
             )
         }
 
-        val allReady = permissionState.notificationEnabled && permissionState.accessibilityEnabled
-        Box(
-            modifier = Modifier
-                .bouncePress()
-                .clip(RoundedCornerShape(50))
-                .background(
-                    if (allReady) Color(0xFF34D399).copy(alpha = 0.18f)
-                    else Color(0xFF38BDF8).copy(alpha = 0.18f)
-                )
-                .border(
-                    1.dp,
-                    if (allReady) Color(0xFF34D399).copy(alpha = 0.5f)
-                    else Color(0xFF38BDF8).copy(alpha = 0.45f),
-                    RoundedCornerShape(50)
-                )
-                .clickable { onClickEngineStatus() }
-                .padding(horizontal = 12.dp, vertical = 6.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(if (allReady) Color(0xFF34D399) else Color(0xFFFBBF24))
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (allReady) "双擎守护中" else "双擎 ${permissionState.activeCount}/3",
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+            // 手动记一笔快捷按钮
+            Box(
+                modifier = Modifier
+                    .bouncePress()
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(Color(0xFF38BDF8).copy(alpha = 0.28f), Color(0xFFC084FC).copy(alpha = 0.28f))
+                        )
+                    )
+                    .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.55f), RoundedCornerShape(50))
+                    .clickable { onClickAddManual() }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "记一笔",
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Text(
+                        text = "记一笔",
+                        color = Color.White,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            val allReady = permissionState.notificationEnabled && permissionState.accessibilityEnabled
+            Box(
+                modifier = Modifier
+                    .bouncePress()
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (allReady) Color(0xFF34D399).copy(alpha = 0.18f)
+                        else Color(0xFF38BDF8).copy(alpha = 0.18f)
+                    )
+                    .border(
+                        1.dp,
+                        if (allReady) Color(0xFF34D399).copy(alpha = 0.5f)
+                        else Color(0xFF38BDF8).copy(alpha = 0.45f),
+                        RoundedCornerShape(50)
+                    )
+                    .clickable { onClickEngineStatus() }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (allReady) Color(0xFF34D399) else Color(0xFFFBBF24))
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = if (allReady) "双擎守护" else "双擎 ${permissionState.activeCount}/3",
+                        color = Color.White,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
     }
@@ -311,6 +381,7 @@ private fun StreamTabContent(
     onSimulateChannel: (PayChannel) -> Unit,
     onSimulateDualMerge: () -> Unit,
     onPickPhoto: (Long) -> Unit,
+    onEditBill: (BillRecord) -> Unit,
     onDeleteBill: (BillRecord) -> Unit
 ) {
     val totalYuan = bills.sumOf { it.amountCents } / 100f
@@ -438,16 +509,16 @@ private fun StreamTabContent(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.horizontalScroll(rememberScrollState())
                     ) {
-                        SimButton("支 支付宝 ¥32.5", PayChannel.ALIPAY.primaryColor) {
+                        SimButton("💡 支付宝燃气费 ¥10", PayChannel.ALIPAY.primaryColor) {
                             onSimulateChannel(PayChannel.ALIPAY)
                         }
-                        SimButton("微 微信支付 ¥29.0", PayChannel.WECHAT.primaryColor) {
+                        SimButton("🎵 抖音购买 ¥39.9", PayChannel.WECHAT.primaryColor) {
                             onSimulateChannel(PayChannel.WECHAT)
                         }
-                        SimButton("云 云闪付 ¥18.8", PayChannel.UNIONPAY.primaryColor) {
+                        SimButton("🚇 云闪付地铁 ¥4.0", PayChannel.UNIONPAY.primaryColor) {
                             onSimulateChannel(PayChannel.UNIONPAY)
                         }
-                        SimButton("⚡ 双擎并发去重测试", Color(0xFFA855F7)) {
+                        SimButton("⚡ 10元燃气费防重演练", Color(0xFFA855F7)) {
                             onSimulateDualMerge()
                         }
                     }
@@ -455,11 +526,12 @@ private fun StreamTabContent(
             }
         }
 
-        // 3. 光影账单卡片流
+        // 3. 光影账单卡片流（点击任意卡片可手动修改金额/分类/名称/备注）
         items(items = bills, key = { it.id }) { bill ->
             BillStreamItemCard(
                 bill = bill,
                 onPickPhoto = { onPickPhoto(bill.id) },
+                onEdit = { onEditBill(bill) },
                 onDelete = { onDeleteBill(bill) },
                 modifier = Modifier.animateItem()
             )
@@ -491,6 +563,7 @@ private fun SimButton(text: String, color: Color, onClick: () -> Unit) {
 private fun BillStreamItemCard(
     bill: BillRecord,
     onPickPhoto: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -503,6 +576,7 @@ private fun BillStreamItemCard(
         modifier = modifier
             .bouncePress(0.98f)
             .fillMaxWidth()
+            .clickable { onEdit() }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -549,11 +623,26 @@ private fun BillStreamItemCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(5.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    // 消费类型高亮标签（如：生活缴费 / 抖音购买 / 餐饮美食 / 交通出行）
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(bill.category.accentStart.copy(alpha = 0.25f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = bill.category.title,
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    // 支付渠道标签
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
@@ -567,13 +656,16 @@ private fun BillStreamItemCard(
                             fontWeight = FontWeight.SemiBold
                         )
                     }
-                    Text(
-                        text = "${bill.detectSource.label} · ${timeFmt.format(Date(bill.timestamp))}",
-                        color = Color.White.copy(alpha = 0.52f),
-                        fontSize = 11.sp,
-                        maxLines = 1
-                    )
                 }
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = if (bill.note.isNotBlank()) "${bill.note} · ${timeFmt.format(Date(bill.timestamp))}"
+                    else "${bill.detectSource.label} · ${timeFmt.format(Date(bill.timestamp))}",
+                    color = Color.White.copy(alpha = 0.50f),
+                    fontSize = 10.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             Column(horizontalAlignment = Alignment.End) {
@@ -583,15 +675,27 @@ private fun BillStreamItemCard(
                     fontSize = 17.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.size(26.dp)
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.09f))
+                        .clickable { onEdit() }
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "删除",
-                        tint = Color.White.copy(alpha = 0.38f),
-                        modifier = Modifier.size(16.dp)
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "修改账单",
+                        tint = Color(0xFF38BDF8),
+                        modifier = Modifier.size(11.dp)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = "修改",
+                        color = Color(0xFF7DD3FC),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
