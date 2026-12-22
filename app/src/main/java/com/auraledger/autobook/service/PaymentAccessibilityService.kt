@@ -1,6 +1,8 @@
 package com.auraledger.autobook.service
 
 import android.accessibilityservice.AccessibilityService
+import android.app.Notification
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -8,95 +10,135 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.auraledger.autobook.AuraLedgerApp
+import com.auraledger.autobook.data.model.AppEcosystem
+import com.auraledger.autobook.engine.DiagnosticLogStore
 import com.auraledger.autobook.engine.PaymentParser
 
 /**
- * 引擎二：全场景无障碍支付、淘宝/电商收银台与 NFC 刷卡直读引擎（v1.2.1 深度适配淘宝 DinamicX / Weex）
- * 核心增强：
- * 1. 尾随防丢帧扫描（Trailing-Edge Debounce）+ 页面切换延迟双补扫（+380ms / +950ms），
- *    彻底解决淘宝从「正在付款」切到「支付成功 / 买家已付款」时因动画帧节流漏扫最终画面的问题！
- * 2. 监听 TYPE_VIEW_CLICKED：点击「提交订单 / 立即付款 / 确认付款 / 免密支付」瞬间锁定实付金额快照。
- * 3. 支持高达 45 层深层视图树与阿里 DinamicX 合并长 contentDescription 拆解。
+ * 引擎二：全场景无障碍支付、淘宝 DinamicX/UCWebView 虚拟节点与 NFC 刷卡直读引擎（v1.3.0 穿透增强版）
+ * 核心突破：
+ * 1. 解锁虚拟无障碍节点（Virtual Node）：淘宝 DinamicX、Weex、UCWebView 与内嵌支付宝 FlyBird
+ *    创建的虚拟节点常默认 isVisibleToUser = false，现改用屏幕物理坐标区域（BoundsInScreen）智能判别，不再漏读！
+ * 2. 多窗口独立隔离解析：前景半屏收银台弹窗与底层商品详情页分开独立解析，杜绝底层「加入购物车/推荐价格」干扰前景弹窗。
+ * 3. 捕获事件自带文本与类名（event.text / event.className / Toast）：即便淘宝支付成功 H5 为纯画布无节点，
+ *    也能通过窗口标题、Toast 或 PaySuccess Activity 类名配合确认订单快照 100% 完成入账！
  */
 class PaymentAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lastScanTimeMs = 0L
-    private var lastObservedAppPackage: String = ""
+    private var lastObservedPkg: String = ""
+    private var lastWindowClassName: String = ""
+    private val tempRect = Rect()
 
-    private val trailingScanRunnable = Runnable {
-        performWindowScan(lastObservedAppPackage)
-    }
-    private val delayedFollowUpShort = Runnable {
-        performWindowScan(lastObservedAppPackage)
-    }
-    private val delayedFollowUpLong = Runnable {
-        performWindowScan(lastObservedAppPackage)
-    }
+    private val pulse1Runnable = Runnable { performMultiWindowScan(lastObservedPkg, lastWindowClassName, emptyList()) }
+    private val pulse2Runnable = Runnable { performMultiWindowScan(lastObservedPkg, lastWindowClassName, emptyList()) }
+    private val pulse3Runnable = Runnable { performMultiWindowScan(lastObservedPkg, lastWindowClassName, emptyList()) }
+    private val trailingRunnable = Runnable { performMultiWindowScan(lastObservedPkg, lastWindowClassName, emptyList()) }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
         if (shouldSkipSystemPackage(pkg)) return
 
-        lastObservedAppPackage = pkg
+        lastObservedPkg = pkg
         val eventType = event.eventType
-        val now = SystemClock.elapsedRealtime()
+        val clsName = event.className?.toString().orEmpty()
+        val eventTexts = extractEventTexts(event)
 
         when (eventType) {
-            // 点击按钮（如淘宝点击「提交订单 / 立即支付 / 确认付款」）或页面切换：立即扫描不丢帧！
+            // 1. 捕获点击提交/支付按钮（如点击淘宝「提交订单 / 免密支付 / 立即支付 / 确认付款」）
             AccessibilityEvent.TYPE_VIEW_CLICKED -> {
-                mainHandler.removeCallbacks(trailingScanRunnable)
-                performWindowScan(pkg)
+                PaymentParser.onViewClicked(pkg, eventTexts)
+                mainHandler.removeCallbacks(trailingRunnable)
+                performMultiWindowScan(pkg, lastWindowClassName, eventTexts)
+                scheduleFollowUpPulses()
             }
 
+            // 2. 捕获应用内 Toast 弹窗（如淘宝/内嵌支付宝一闪而过的「支付成功 / 付款成功」Toast）
+            AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED -> {
+                // 状态栏 Notification 已由 PaymentNotificationService 处理，这里专门捕获轻量 Toast 浮层
+                if (event.parcelableData !is Notification && eventTexts.isNotEmpty()) {
+                    PaymentParser.parseToastOrTransientEvent(pkg, clsName, eventTexts)?.let { parsed ->
+                        AuraLedgerApp.instance.coordinator.onPaymentCaptured(parsed)
+                        return
+                    }
+                    scheduleFollowUpPulses()
+                }
+            }
+
+            // 3. 页面 / 弹窗切换（Activity / Dialog 打开或关闭）
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
-                mainHandler.removeCallbacks(trailingScanRunnable)
-                mainHandler.removeCallbacks(delayedFollowUpShort)
-                mainHandler.removeCallbacks(delayedFollowUpLong)
-                performWindowScan(pkg)
-                // 淘宝 Weex / DinamicX / 内嵌支付宝结果页常在窗口打开后 300~900ms 才异步渲染出文字节点
-                mainHandler.postDelayed(delayedFollowUpShort, 380L)
-                mainHandler.postDelayed(delayedFollowUpLong, 950L)
+                if (clsName.isNotEmpty()) {
+                    lastWindowClassName = clsName
+                }
+                performMultiWindowScan(pkg, lastWindowClassName, eventTexts)
+                scheduleFollowUpPulses()
             }
 
+            // 4. 页面局部刷新（带尾随防丢帧保护）
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+                val now = SystemClock.elapsedRealtime()
                 val elapsed = now - lastScanTimeMs
-                if (elapsed >= 240L) {
-                    mainHandler.removeCallbacks(trailingScanRunnable)
-                    performWindowScan(pkg)
+                if (elapsed >= 220L) {
+                    mainHandler.removeCallbacks(trailingRunnable)
+                    performMultiWindowScan(pkg, lastWindowClassName, eventTexts)
                 } else {
-                    // 冷却期内绝不直接丢弃，挂起一次尾随扫描确保画面静止后的最终状态 100% 被读取！
-                    mainHandler.removeCallbacks(trailingScanRunnable)
-                    mainHandler.postDelayed(trailingScanRunnable, (250L - elapsed).coerceAtLeast(60L))
+                    mainHandler.removeCallbacks(trailingRunnable)
+                    mainHandler.postDelayed(trailingRunnable, (230L - elapsed).coerceAtLeast(60L))
                 }
             }
         }
     }
 
-    private fun performWindowScan(fallbackPkg: String) {
-        lastScanTimeMs = SystemClock.elapsedRealtime()
-        val collectedTexts = ArrayList<String>(160)
-        var effectivePkg = fallbackPkg
+    private fun scheduleFollowUpPulses() {
+        mainHandler.removeCallbacks(pulse1Runnable)
+        mainHandler.removeCallbacks(pulse2Runnable)
+        mainHandler.removeCallbacks(pulse3Runnable)
+        // 多脉冲采样：覆盖 200ms 极速免密弹窗、550ms Weex 首屏、1200ms 异步 H5 完成页
+        mainHandler.postDelayed(pulse1Runnable, 220L)
+        mainHandler.postDelayed(pulse2Runnable, 600L)
+        mainHandler.postDelayed(pulse3Runnable, 1250L)
+    }
 
-        // 1. 优先读取当前主活动窗口（确保顶部标题与核心金额排在最前）
-        val activeRoot = runCatching { rootInActiveWindow }.getOrNull()
-        val activePkg = activeRoot?.packageName?.toString().orEmpty()
-        if (activeRoot != null) {
-            if (activePkg.isNotEmpty() && !shouldSkipSystemPackage(activePkg)) {
-                effectivePkg = activePkg
-                try {
-                    collectVisibleTexts(activeRoot, collectedTexts, depth = 0)
-                } finally {
-                    recycleLegacyNode(activeRoot)
-                }
-            } else {
-                recycleLegacyNode(activeRoot)
+    private fun extractEventTexts(event: AccessibilityEvent): List<String> {
+        val result = ArrayList<String>(6)
+        event.text?.forEach { cs ->
+            cs?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { result.add(it) }
+        }
+        event.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { desc ->
+            if (desc !in result) result.add(desc)
+        }
+        val src = runCatching { event.source }.getOrNull()
+        if (src != null) {
+            try {
+                src.text?.toString()?.trim()?.takeIf { it.isNotEmpty() && it !in result }?.let { result.add(it) }
+                src.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() && it !in result }?.let { result.add(it) }
+            } finally {
+                recycleLegacyNode(src)
             }
         }
+        return result
+    }
 
-        // 2. 补充遍历其他浮层交互窗口（覆盖淘宝内嵌支付宝半屏收银台、抖音/红果/拼多多 BottomSheet）
+    /**
+     * 逐窗口独立隔离扫描（前景弹窗与背景主页面互不污染，深度达 60 层、单窗口容量 600 节点）
+     */
+    private fun performMultiWindowScan(
+        fallbackPkg: String,
+        windowClassName: String,
+        eventTexts: List<String>
+    ) {
+        lastScanTimeMs = SystemClock.elapsedRealtime()
+        val dm = resources.displayMetrics
+        val screenW = dm.widthPixels.coerceAtLeast(720)
+        val screenH = dm.heightPixels.coerceAtLeast(1280)
+
+        val candidateWindows = ArrayList<Pair<String, List<String>>>(4)
+
+        // 1. 遍历多交互窗口（按系统 Z 序从顶层浮层弹窗往下收集，每个窗口独立成组！）
         val interactiveWindows = runCatching { windows }.getOrNull()
-        if (!interactiveWindows.isNullOrEmpty() && collectedTexts.size < 240) {
+        var activeRootCovered = false
+        if (!interactiveWindows.isNullOrEmpty()) {
             for (win in interactiveWindows) {
                 val root = win.root ?: continue
                 val rootPkg = root.packageName?.toString().orEmpty()
@@ -104,30 +146,75 @@ class PaymentAccessibilityService : AccessibilityService() {
                     recycleLegacyNode(root)
                     continue
                 }
-                if (effectivePkg.isEmpty() || shouldSkipSystemPackage(effectivePkg)) {
-                    effectivePkg = rootPkg
+                if (win.isActive) activeRootCovered = true
+                val nodes = ArrayList<String>(200)
+                if (win.isActive && eventTexts.isNotEmpty()) {
+                    nodes.addAll(eventTexts)
                 }
                 try {
-                    collectVisibleTexts(root, collectedTexts, depth = 0)
+                    collectWindowTexts(root, nodes, depth = 0, screenW = screenW, screenH = screenH)
                 } finally {
                     recycleLegacyNode(root)
                 }
-                if (collectedTexts.size >= 260) break
+                if (nodes.isNotEmpty()) {
+                    candidateWindows.add(rootPkg to nodes)
+                }
             }
         }
 
-        if (collectedTexts.isEmpty() || effectivePkg.isEmpty() || shouldSkipSystemPackage(effectivePkg)) {
-            return
+        // 2. 兜底读取 rootInActiveWindow（部分机型关闭多窗口列表时保证 100% 可读）
+        if (!activeRootCovered || candidateWindows.isEmpty()) {
+            val activeRoot = runCatching { rootInActiveWindow }.getOrNull()
+            if (activeRoot != null) {
+                val rootPkg = activeRoot.packageName?.toString().orEmpty().ifEmpty { fallbackPkg }
+                if (rootPkg.isNotEmpty() && !shouldSkipSystemPackage(rootPkg)) {
+                    val nodes = ArrayList<String>(250)
+                    if (eventTexts.isNotEmpty()) nodes.addAll(eventTexts)
+                    try {
+                        collectWindowTexts(activeRoot, nodes, depth = 0, screenW = screenW, screenH = screenH)
+                    } finally {
+                        recycleLegacyNode(activeRoot)
+                    }
+                    if (nodes.isNotEmpty()) {
+                        candidateWindows.add(0, rootPkg to nodes)
+                    }
+                } else {
+                    recycleLegacyNode(activeRoot)
+                }
+            } else if (eventTexts.isNotEmpty() && fallbackPkg.isNotEmpty() && !shouldSkipSystemPackage(fallbackPkg)) {
+                candidateWindows.add(fallbackPkg to eventTexts)
+            }
         }
 
-        val parsed = PaymentParser.parseAccessibilityNodes(effectivePkg, collectedTexts) ?: return
-        AuraLedgerApp.instance.coordinator.onPaymentCaptured(parsed)
+        // 3. 逐个窗口送入解析器（一旦捕获成功立即入账返回）
+        for ((winPkg, winNodes) in candidateWindows) {
+            val parsed = PaymentParser.parseAccessibilityNodes(
+                packageName = winPkg,
+                nodeTexts = winNodes,
+                windowClassName = windowClassName
+            )
+            if (parsed != null) {
+                DiagnosticLogStore.log(
+                    "无障碍入账",
+                    "${parsed.merchant} -¥${String.format("%.2f", parsed.amountCents / 100.0)} (${parsed.inferredCategory.title})"
+                )
+                AuraLedgerApp.instance.coordinator.onPaymentCaptured(parsed)
+                return
+            }
+
+            // 对重点电商/支付 App 记录简短扫描摘要，方便在「双擎中枢」实时观测
+            if (AppEcosystem.isSupportedNotificationPackage(winPkg) && winNodes.size >= 2) {
+                val label = AppEcosystem.getProfile(winPkg)?.appLabel ?: winPkg.substringAfterLast('.')
+                val preview = winNodes.take(5).joinToString(" | ").take(60)
+                val shortCls = windowClassName.substringAfterLast('.').take(22)
+                DiagnosticLogStore.log("扫描[$label]", "窗=$shortCls 节点=${winNodes.size} [$preview]")
+            }
+        }
     }
 
     private fun shouldSkipSystemPackage(pkg: String): Boolean {
         if (pkg == packageName) return true
         val lower = pkg.lowercase()
-        // 绝不跳过手机 NFC 钱包与智能卡服务
         if (lower.contains("wallet") || lower.contains("nfc") || lower.contains("tsmclient")) {
             return false
         }
@@ -140,34 +227,67 @@ class PaymentAccessibilityService : AccessibilityService() {
             lower.contains("iflytek.inputmethod")
     }
 
-    private fun collectVisibleTexts(
+    /**
+     * 深度收集窗口文本（支持高达 60 层嵌套、600 节点容量，完美穿透淘宝 DinamicX / Weex / UCWebView 虚拟节点！）
+     */
+    private fun collectWindowTexts(
         node: AccessibilityNodeInfo?,
         out: MutableList<String>,
-        depth: Int
+        depth: Int,
+        screenW: Int,
+        screenH: Int
     ) {
-        if (node == null || depth > 45 || out.size >= 260) return
-        if (node.isVisibleToUser) {
+        if (node == null || depth > 60 || out.size >= 600) return
+
+        if (isNodeOnScreenOrVirtual(node, screenW, screenH)) {
             appendCleanSegments(node.text?.toString(), out)
             appendCleanSegments(node.contentDescription?.toString(), out)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                appendCleanSegments(node.stateDescription?.toString(), out)
+            }
         }
+
         val count = node.childCount
         for (i in 0 until count) {
             val child = node.getChild(i) ?: continue
-            collectVisibleTexts(child, out, depth + 1)
+            collectWindowTexts(child, out, depth + 1, screenW, screenH)
+            if (node !== child) {
+                recycleLegacyNode(child)
+            }
+            if (out.size >= 600) break
         }
     }
 
     /**
-     * 兼容阿里淘宝 DinamicX 引擎将整块视图合并进单条超长 contentDescription 的特性：
-     * 按换行符或空白安全切分保留，不再因超过 70 字而误丢「合计: ￥xx.xx 提交订单」！
+     * 关键兼容逻辑：
+     * Android 原生 ViewGroup 已经排除了 View.GONE / INVISIBLE 的子控件；
+     * 但淘宝 DinamicX、Weex、UCWebView 与支付宝 FlyBird 引擎生成的虚拟节点经常未调用 setVisibleToUser(true)，
+     * 只要节点位于屏幕可视坐标范围内（或属于 WebView/虚拟节点），一律读取其文本！
      */
+    private fun isNodeOnScreenOrVirtual(
+        node: AccessibilityNodeInfo,
+        screenW: Int,
+        screenH: Int
+    ): Boolean {
+        if (node.isVisibleToUser) return true
+        node.getBoundsInScreen(tempRect)
+        if (tempRect.width() > 0 && tempRect.height() > 0) {
+            return tempRect.right > 0 &&
+                tempRect.bottom > 0 &&
+                tempRect.left < screenW &&
+                tempRect.top < screenH
+        }
+        val cls = node.className?.toString()?.lowercase().orEmpty()
+        return cls.contains("webview") || cls.contains("uc") || cls.contains("weex") || cls.contains("dx")
+    }
+
     private fun appendCleanSegments(raw: String?, out: MutableList<String>) {
         if (raw.isNullOrBlank()) return
         val lines = raw.split('\n', '\r')
         for (line in lines) {
             val trimmed = line.trim()
             if (trimmed.isEmpty()) continue
-            val clipped = if (trimmed.length > 220) trimmed.take(220) else trimmed
+            val clipped = if (trimmed.length > 240) trimmed.take(240) else trimmed
             if (out.lastOrNull() != clipped) {
                 out.add(clipped)
             }

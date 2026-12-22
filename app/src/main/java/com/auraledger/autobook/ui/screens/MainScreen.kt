@@ -88,9 +88,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import com.auraledger.autobook.data.model.BillRecord
 import com.auraledger.autobook.data.model.ExpenseCategory
 import com.auraledger.autobook.data.model.PayChannel
+import com.auraledger.autobook.engine.DiagnosticLogStore
 import com.auraledger.autobook.service.EnginePermissionState
 import com.auraledger.autobook.service.PermissionHelper
 import com.auraledger.autobook.ui.MainViewModel
@@ -938,6 +943,7 @@ private fun EnginesTabContent(
     dedupCount: Int
 ) {
     val context = LocalContext.current
+    val radarLogs by DiagnosticLogStore.logs.collectAsState()
 
     LazyColumn(
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 110.dp),
@@ -946,16 +952,16 @@ private fun EnginesTabContent(
     ) {
         item {
             EngineItemCard(
-                title = "引擎一：通知栏动账捕获（推荐必开）",
-                desc = "锁屏或后台状态下，实时解析微信支付、支付宝、云闪付的付款通知推送，超低功耗。",
+                title = "引擎一：全场景通知捕获（推荐必开）",
+                desc = "锁屏或后台状态下，实时解析微信、支付宝、云闪付、手机NFC交通卡及主流购物平台通知。",
                 enabled = permissionState.notificationEnabled,
                 onAction = { PermissionHelper.openNotificationListenerSettings(context) }
             )
         }
         item {
             EngineItemCard(
-                title = "引擎二：无障碍结果页直读（推荐必开）",
-                desc = "亮屏扫码付款完成瞬间直接读取「支付成功」页面金额与商户，即使商家没发通知推送也能 100% 记上！",
+                title = "引擎二：无障碍与虚拟节点穿透（推荐必开）",
+                desc = "深度穿透淘宝 DinamicX/UCWebView 虚拟节点、京东白条、抖音红果、美团点评、拼多多及 NFC 刷卡页！",
                 enabled = permissionState.accessibilityEnabled,
                 onAction = { PermissionHelper.openAccessibilitySettings(context) }
             )
@@ -963,10 +969,79 @@ private fun EnginesTabContent(
         item {
             EngineItemCard(
                 title = "全局灵动岛悬浮卡片权限",
-                desc = "付款后无需切回本软件，直接在微信/支付宝/云闪付顶部弹出 3 秒炫彩毛玻璃灵动岛确认卡。",
+                desc = "付款后无需切回本软件，直接在支付/购物软件顶部弹出 3 秒炫彩毛玻璃灵动岛确认卡。",
                 enabled = permissionState.overlayEnabled,
                 onAction = { PermissionHelper.openOverlaySettings(context) }
             )
+        }
+        item {
+            FluidGlassCard(
+                cornerRadius = 22.dp,
+                tintColor = Color(0xFF38BDF8),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "📡 实时捕获雷达日志 (${radarLogs.size})",
+                            color = Color(0xFF7DD3FC),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White.copy(alpha = 0.10f))
+                                    .clickable { DiagnosticLogStore.clear() }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text("清空", color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color(0xFF38BDF8).copy(alpha = 0.28f))
+                                    .clickable {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        val text = if (radarLogs.isEmpty()) "暂无日志（请确认无障碍引擎已开启）"
+                                        else radarLogs.joinToString("\n")
+                                        cm.setPrimaryClip(ClipData.newPlainText("AuraRadarLogs", text))
+                                        Toast.makeText(context, "已复制雷达诊断日志", Toast.LENGTH_SHORT).show()
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text("复制日志", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    if (radarLogs.isEmpty()) {
+                        Text(
+                            text = "等待捕获中… 打开淘宝确认订单或完成一笔付款后，这里会实时显示抓取到的页面节点与快照状态。",
+                            color = Color.White.copy(alpha = 0.55f),
+                            fontSize = 11.5.sp,
+                            lineHeight = 17.sp
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            radarLogs.take(10).forEach { line ->
+                                Text(
+                                    text = line,
+                                    color = if (line.contains("入账") || line.contains("快照") || line.contains("点击付款"))
+                                        Color(0xFF6EE7B7) else Color.White.copy(alpha = 0.72f),
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
         item {
             FluidGlassCard(
@@ -976,15 +1051,15 @@ private fun EnginesTabContent(
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Text(
-                        text = "🛡️ 双引擎智能防重复归并机制（已拦截 $dedupCount 次重复）",
+                        text = "🛡️ 数据库级 5 分钟智能防重复（已拦截 $dedupCount 次重复）",
                         color = Color(0xFF34D399),
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "当亮屏无障碍引擎与通知栏引擎在 45 秒内先后抓到同一笔同渠道、同金额账单时，系统会自动合并为一条「双擎融合校验」记录，并择优保留最详细的商户名，绝不记重。\n\n💡 安卓 13+ 温馨提示：若安装 APK 后无障碍开关置灰提示「受限制的设置」，请先在系统「设置 → 应用 → 流光记账 → 右上角三个点 → 允许受限制的设置」解锁即可开启。",
-                        color = Color.White.copy(alpha = 0.72f),
+                        text = "⚠️ 覆盖/卸载重装必看：每次重装新版 APK 后，安卓系统会自动关闭无障碍开关！请务必点上方「引擎二」进入无障碍设置，若开关显示已开但无效，请「关掉再重新打开一次」即可彻底激活新版引擎！",
+                        color = Color.White.copy(alpha = 0.78f),
                         fontSize = 12.sp,
                         lineHeight = 18.sp
                     )
