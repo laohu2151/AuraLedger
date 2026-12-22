@@ -29,8 +29,15 @@
         <package android:name="com.dianping.v1" />
         <package android:name="com.taobao.taobao" />
         <package android:name="com.tmall.wireless" />
+        <package android:name="com.taobao.litetao" />
+        <package android:name="com.taobao.idlefish" />
+        <package android:name="com.alibaba.wireless" />
         <package android:name="com.jingdong.app.mall" />
+        <package android:name="com.jd.jdlite" />
+        <package android:name="com.jd.jrapp" />
         <package android:name="com.xunmeng.pinduoduo" />
+        <package android:name="com.achievo.vipshop" />
+        <package android:name="com.xingin.xhs" />
     </queries>
 
     <application

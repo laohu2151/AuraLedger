@@ -122,12 +122,18 @@ object AppEcosystem {
         "com.sankuai.meituan.takeoutnew" to AppProfile("美团外卖", PayChannel.PLATFORM_PAY, ExpenseCategory.DINING),
         "me.ele" to AppProfile("饿了么", PayChannel.ALIPAY, ExpenseCategory.DINING),
 
-        // 淘宝、天猫、京东、拼多多、盒马、闲鱼
+        // 淘宝、天猫、淘特、1688、京东、拼多多、唯品会、小红书、盒马、闲鱼
         "com.taobao.taobao" to AppProfile("淘宝", PayChannel.ALIPAY, ExpenseCategory.SHOPPING),
         "com.tmall.wireless" to AppProfile("天猫", PayChannel.ALIPAY, ExpenseCategory.SHOPPING),
+        "com.taobao.litetao" to AppProfile("淘特", PayChannel.ALIPAY, ExpenseCategory.SHOPPING),
+        "com.alibaba.wireless" to AppProfile("1688", PayChannel.ALIPAY, ExpenseCategory.SHOPPING),
         "com.taobao.idlefish" to AppProfile("闲鱼", PayChannel.ALIPAY, ExpenseCategory.SHOPPING),
         "com.jingdong.app.mall" to AppProfile("京东", PayChannel.PLATFORM_PAY, ExpenseCategory.SHOPPING),
+        "com.jd.jdlite" to AppProfile("京东特价版", PayChannel.PLATFORM_PAY, ExpenseCategory.SHOPPING),
+        "com.jd.jrapp" to AppProfile("京东金融", PayChannel.PLATFORM_PAY, ExpenseCategory.SHOPPING),
         "com.xunmeng.pinduoduo" to AppProfile("拼多多", PayChannel.PLATFORM_PAY, ExpenseCategory.SHOPPING),
+        "com.achievo.vipshop" to AppProfile("唯品会", PayChannel.PLATFORM_PAY, ExpenseCategory.SHOPPING),
+        "com.xingin.xhs" to AppProfile("小红书", PayChannel.PLATFORM_PAY, ExpenseCategory.SHOPPING),
         "com.wudaokou.hippo" to AppProfile("盒马", PayChannel.ALIPAY, ExpenseCategory.GROCERY),
 
         // 出行购票类

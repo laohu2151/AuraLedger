@@ -83,10 +83,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     title = "交易提醒",
                     text = "你有一笔10.00元的支出，商品说明：燃气费"
                 )
-                PayChannel.WECHAT -> PaymentParser.parseAccessibilityNodes(
-                    packageName = "com.xunmeng.pinduoduo",
-                    nodeTexts = listOf("支付成功", "农夫山泉饮用水整箱", "微信支付", "￥", "24", ".90", "查看订单")
-                )
+                PayChannel.WECHAT -> {
+                    // 真实模拟淘宝「确认订单(含共减与4段拆字价格) -> 免密付款成功页(无金额仅按钮+还可以买推荐流)」全链路
+                    PaymentParser.parseAccessibilityNodes(
+                        packageName = "com.taobao.taobao",
+                        nodeTexts = listOf("确认订单", "维达超韧抽纸24包整箱", "共1件 合计: ￥29.90 共减￥5.00", "提交订单")
+                    )
+                    PaymentParser.parseAccessibilityNodes(
+                        packageName = "com.taobao.taobao",
+                        nodeTexts = listOf("查看订单", "返回首页", "还可以买", "￥88.00")
+                    )
+                }
                 PayChannel.UNIONPAY -> PaymentParser.parseNotification(
                     packageName = PayChannel.UNIONPAY.packageName,
                     title = "云闪付动账通知",

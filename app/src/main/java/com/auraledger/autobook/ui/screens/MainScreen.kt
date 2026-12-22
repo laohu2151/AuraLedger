@@ -529,7 +529,7 @@ private fun StreamTabContent(
                         SimButton("🍜 大众点评买单 ¥118", PayChannel.PLATFORM_PAY.primaryColor) {
                             onSimulateChannel(PayChannel.PLATFORM_PAY)
                         }
-                        SimButton("🛍️ 拼多多/淘宝 ¥24.9", PayChannel.WECHAT.primaryColor) {
+                        SimButton("🛍️ 淘宝下单 ¥29.9", Color(0xFFFF5000)) {
                             onSimulateChannel(PayChannel.WECHAT)
                         }
                         SimButton("⚡ 10元燃气费防重演练", Color(0xFFA855F7)) {
